@@ -550,6 +550,8 @@ class ArcticDBConnector(BaseConnector, ParallelUtil):
             function to initialize each worker process, by default None (same as True)
             which defaults to the default initializer. This creates a global `conn`
             variable in each worker process that can be used to access the database.
+            Pass False to disable initialization. This differs from PasConnector,
+            where None means no initializer and True selects the default initializer.
         initargs : tuple, optional
             arguments to pass to initializer function, by default None
         """
@@ -563,6 +565,8 @@ class ArcticDBConnector(BaseConnector, ParallelUtil):
         if initializer is None or initializer is True:
             initializer = _create_arcticdb_connector
             initargs = (self.name, self.uri, False)
+        elif initializer is False:
+            initializer = None
 
         if initargs is None:
             initargs = ()
@@ -1128,8 +1132,10 @@ class PasConnector(BaseConnector, ParallelUtil):
             function to initialize each worker process, by default None. If True,
             uses ``_create_pas_connector`` to create a new PasConnector instance in
             each worker process and stores it in the global `conn` variable.
-            User-provided functions can access this connector via the global `conn`
-            variable.
+            ``None`` or False means no initializer. Unlike
+            :class:`ArcticDBConnector`, None does not select a default initializer.
+            User-provided functions can access the connector via the global `conn`
+            variable when the default initializer is enabled.
         initargs : tuple, optional
             arguments to pass to initializer function, by default None
         """
@@ -1141,14 +1147,20 @@ class PasConnector(BaseConnector, ParallelUtil):
             max_workers, len(names), chunksize
         )
 
+        if initializer is True:
+            initializer = _create_pas_connector
+            initargs = (self.name, str(self.parentdir), False)
+        elif initializer is False:
+            initializer = None
+
+        if initargs is None:
+            initargs = ()
+
         if kwargs is None:
             kwargs = {}
 
         if progressbar:
-            if initializer:
-                if initializer is True:
-                    initializer = _create_pas_connector
-                    initargs = (self.name, str(self.parentdir), False)
+            if initializer is not None:
                 result = []
                 with tqdm(total=len(names), desc=desc) as pbar:
                     with ProcessPoolExecutor(
@@ -1174,7 +1186,11 @@ class PasConnector(BaseConnector, ParallelUtil):
                     total=len(names),
                 )
         else:
-            with ProcessPoolExecutor(max_workers=max_workers) as executor:
+            with ProcessPoolExecutor(
+                max_workers=max_workers,
+                initializer=initializer,
+                initargs=initargs,
+            ) as executor:
                 result = list(
                     executor.map(partial(func, **kwargs), names, chunksize=chunksize)
                 )

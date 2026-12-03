@@ -96,7 +96,7 @@ def add_model(
     connector: BaseConnector | None = None,
     add_recharge: bool = True,
     solve: bool = True,
-):
+) -> float | None:
     """Create a model and add it to the database.
 
     Optionally add linear recharge model (default is True) and
