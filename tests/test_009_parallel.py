@@ -417,7 +417,8 @@ def test_parallel_add_model(conn_type, data1, data2):
 
 
 @pytest.mark.parametrize("conn_type", ["pas"])
-def test_parallel_add_model_worker_process(conn_type, data1, data2):
+@pytest.mark.parametrize("progressbar", [True, False])
+def test_parallel_add_model_worker_process(conn_type, data1, data2, progressbar):
     """Test that accessing stresses_with_models triggers update of added models."""
     ppstore = setup_parallel_pstore(conn_type, data1, data2)
 
@@ -434,6 +435,7 @@ def test_parallel_add_model_worker_process(conn_type, data1, data2):
             kwargs=kwargs,
             parallel=True,
             max_workers=1,
+            progressbar=progressbar,
             initializer=True,
         )
 
