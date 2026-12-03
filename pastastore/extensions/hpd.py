@@ -885,6 +885,8 @@ class HydroPandasExtension:
             Start date of the observations to download, by default None.
         tmax : TimeType, optional
             End date of the observations to download, by default None.
+        solve : bool, optional
+            If True, solve the model after creation, by default True.
         **kwargs : dict, optional
             Additional keyword arguments to pass to `hpd.read_bro()`
 
