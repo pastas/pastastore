@@ -13,6 +13,7 @@ import hydropandas as hpd
 import numpy as np
 from hydropandas.io.knmi import _get_default_settings, download_knmi_data, get_stations
 from pandas import DataFrame, Series, Timedelta, Timestamp
+from pastas import Model
 
 from pastastore._tqdm import tqdm
 from pastastore.extensions.accessor import register_pastastore_accessor
@@ -30,6 +31,16 @@ logger = logging.getLogger("hydropandas_extension")
 
 
 TimeType = str | Timestamp | None
+
+
+def _get_observation_metadata(obs: hpd.Obs) -> dict[str, object]:
+    """Return observation metadata across supported HydroPandas versions."""
+    get_meta_attr = getattr(obs, "_get_meta_attr", None)
+    if get_meta_attr is None:
+        metadata_attrs = obs._metadata  # noqa: SLF001
+    else:
+        metadata_attrs = get_meta_attr()
+    return {key: getattr(obs, key) for key in metadata_attrs}
 
 
 def _check_latest_measurement_date_de_bilt(meteo_var: str, **kwargs):
@@ -180,7 +191,7 @@ class HydroPandasExtension:
             )
 
         # gather metadata from obs object
-        metadata = {key: getattr(obs, key) for key in obs._metadata}  # noqa: SLF001
+        metadata = _get_observation_metadata(obs)
 
         # convert np dtypes to builtins
         for k, v in metadata.items():
@@ -278,7 +289,7 @@ class HydroPandasExtension:
             observation series with normalized datetime index
         """
         if isinstance(obs, hpd.Obs):
-            metadata = {k: getattr(obs, k) for k in obs._metadata}  # noqa: SLF001
+            metadata = _get_observation_metadata(obs)
         else:
             metadata = {}
         return obs.__class__(
@@ -786,13 +797,29 @@ class HydroPandasExtension:
         **kwargs: dict, optional
             Additional keyword arguments to pass to `hpd.read_bro()`
         """
-        bro = hpd.read_bro(
-            extent=extent,
-            tmin=tmin,
-            tmax=tmax,
-            **kwargs,
-        )
-        self.add_obscollection("oseries", bro, data_column="values", update=update)
+        if "bro_id" in kwargs:
+            engine = kwargs.pop("engine", "brodata")
+            bro = hpd.GroundwaterObs.from_bro(
+                **kwargs,
+                tmin=tmin,
+                tmax=tmax,
+                engine=engine,
+            )
+            self.add_observation(
+                "oseries",
+                bro,
+                name=bro.name,
+                data_column="value" if engine == "brodata" else "values",
+                update=update,
+            )
+        else:
+            bro = hpd.read_bro(
+                extent=extent,
+                tmin=tmin,
+                tmax=tmax,
+                **kwargs,
+            )
+            self.add_obscollection("oseries", bro, data_column="values", update=update)
 
     def update_bro_gmw(
         self,
@@ -833,3 +860,59 @@ class HydroPandasExtension:
             self.add_observation(
                 "oseries", obs, name=obsnam, data_column="values", update=True
             )
+
+    def quick_model(
+        self,
+        bro_id: str,
+        tube_nr: int | None = None,
+        tmin: TimeType = None,
+        tmax: TimeType = None,
+        solve: bool = True,
+        **kwargs,
+    ) -> Model:
+        """Create pastas model for BRO monitoring well with KNMI linear recharge.
+
+        Creates a pastas model for a BRO monitoring well with nearest KNMI precipitation
+        and evaporation in a linear RechargeModel. Model is optionally solved.
+
+        Parameters
+        ----------
+        bro_id : str
+            BRO ID of the groundwater monitoring well.
+        tube_nr : int, optional
+            Tube number of the groundwater monitoring well, by default None.
+        tmin : TimeType, optional
+            Start date of the observations to download, by default None.
+        tmax : TimeType, optional
+            End date of the observations to download, by default None.
+        solve : bool, optional
+            If True, solve the model after creation, by default True.
+        **kwargs : dict, optional
+            Additional keyword arguments to pass to `hpd.read_bro()`
+
+        Returns
+        -------
+        pastas.Model
+            Pastas model for selected groundwater observation well. Downloaded
+            data is stored in the PastaStore.
+
+        """
+        self.download_bro_gmw(
+            bro_id=bro_id, tube_nr=tube_nr, tmin=tmin, tmax=tmax, **kwargs
+        )
+        oseries_name = f"{bro_id}_{tube_nr}" if tube_nr is not None else bro_id
+        if tmin is None:
+            tmin, tmax = self._store.get_tmin_tmax(
+                "oseries", names=[oseries_name]
+            ).iloc[0]
+        tmin_warmup = Timestamp(tmin) - Timedelta(days=3650)
+        self.download_nearest_knmi_precipitation(
+            oseries_name, tmin=tmin_warmup, tmax=tmax
+        )
+        self.download_nearest_knmi_evaporation(
+            oseries_name, tmin=tmin_warmup, tmax=tmax
+        )
+        model = self._store.create_model(oseries_name)
+        if solve:
+            model.solve()
+        return model
