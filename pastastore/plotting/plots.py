@@ -448,7 +448,7 @@ class Plots:
                 "week": 60 * 60 * 24 * 7,
                 "14 days": 60 * 60 * 24 * 14,
                 "month": 60 * 60 * 24 * 31,
-                "quarter": 60 * 60 * 24 * 31 * 4,
+                "quarter": 60 * 60 * 24 * 31 * 3,
                 "year": 60 * 60 * 24 * 366,
             }
             for i in ignore:
